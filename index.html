@@ -164,7 +164,7 @@ legend{padding:0}
   <h2>名前と設定</h2>
   <label>名前<input type="text" id="fName" maxlength="12"></label>
   <fieldset><legend>ゼリーの味</legend><div id="flavors"></div></fieldset>
-  <label>サーバーのアドレス<input type="text" id="fUrl" spellcheck="false" autocapitalize="off"><small>例: ws://192.168.1.10:10000</small></label>
+  <label>サーバーのアドレス<input type="text" id="fUrl" spellcheck="false" autocapitalize="off"><small id="urlHint">例: ws://192.168.1.10:10000</small></label>
   <label class="check"><input type="checkbox" id="fSnd">効果音を鳴らす</label>
   <div class="row"><button class="go">保存</button></div>
 </form></dialog>
@@ -183,7 +183,9 @@ const touch = matchMedia('(pointer: coarse)').matches;
 const store = { get(k){ try{ return localStorage.getItem('funya.'+k) }catch(e){ return null } },
                 set(k,v){ try{ localStorage.setItem('funya.'+k, v) }catch(e){} } };
 // 既定の接続先。設定画面、または ?ws=ws://ホスト:10000 でも変更できます
-const DEFAULT_WS = (location.protocol==='https:'?'wss://':'ws://') + (location.hostname||'localhost') + ':10000';
+// httpsで配信しているとき（GitHub Pagesなど）は同じホストにサーバーがないので、設定されるまで接続しません
+const SECURE = location.protocol==='https:';
+const DEFAULT_WS = SECURE ? '' : 'ws://' + (location.hostname||'localhost') + ':10000';
 const FLAVORS = [
   { n:'さくらんぼ', c:'#e33b58', d:'#a5152f', g:'#fff' },
   { n:'オレンジ',   c:'#f98a2b', d:'#b8560a', g:'#fff' },
@@ -492,7 +494,7 @@ const online = () => ws && ws.readyState===1;
 function status(t,c){ $('status').textContent = t; $('status').className = c||''; }
 function connect(){
   clearTimeout(rtimer); if (ws) { ws.onclose = ws.onmessage = ws.onopen = null; try{ ws.close() }catch(e){} }
-  live = false; histo = []; status('接続中'); let s;
+  live = false; histo = []; if (!me.url) { ws = null; status('サーバー未設定','off'); return; } status('接続中'); let s;
   try { s = ws = new WebSocket(me.url); } catch(e) { ws = null; lost(); return; }
   s.onopen = () => { retry = 0; status('接続済み','on'); setTimeout(()=>{ if (ws===s) goLive(); },2500); };
   s.onmessage = e => { if (typeof e.data==='string') receive(e.data); };
@@ -623,7 +625,7 @@ function lobby(){ leave(); game.net = false; game.foe = { n:0, name:'' }; mine.r
 function leave(){ if (game.st==='wait') net({ k:'close', room:game.room }); if (game.net && (game.st==='play'||game.st==='count')) net({ k:'lose', room:game.room, quit:1 }); if (game.net && game.st==='result' && !game.gone) net({ k:'bye', room:game.room }); }
 addEventListener('pagehide',leave);
 $('lobby').addEventListener('click', e => { const l = e.target.dataset.cpu; if (l!=null) begin({ cpu:{ lv:+l, t:9 }, seed:Math.random()*2**31|0, foeName:CPU[l].n, foeEnd:null, gone:false }); });
-$('host').onclick = () => { if (!online()||!live) return toast('サーバーに接続すると募集できます'); game.room = me.id+(Math.random()*1e6|0); show('wait'); net({ k:'open', room:game.room }); };
+$('host').onclick = () => { if (!online()||!live) return toast(me.url?'サーバーに接続すると募集できます':'右上の名前からサーバーのアドレスを設定すると募集できます'); game.room = me.id+(Math.random()*1e6|0); show('wait'); net({ k:'open', room:game.room }); };
 $('cancel').onclick = lobby; $('quit').onclick = lobby;
 $('again').onclick = () => { if (game.cpu) return begin({ cpu:{ lv:game.cpu.lv, t:9 }, seed:Math.random()*2**31|0, foeName:game.foe.name, foeEnd:null }); game.iRe = true; $('again').disabled = true; $('again').textContent = '相手の返事を待っています'; net({ k:'re', room:game.room }); rematch(); };
 addEventListener('keydown', e => { if (mode!=='battle' || $('dlg').open || e.ctrlKey||e.metaKey||e.altKey || e.repeat || !(game.st==='play')) return;
@@ -638,8 +640,10 @@ function setMode(m){ if (m===mode) return; if (mode==='battle') { if (['count','
   if (m==='chat') { unread = 0; $('unread').hidden = true; $('log').scrollTop = 1e6; } else { document.activeElement.blur(); lobby(); } }
 $('tabChat').onclick = () => setMode('chat'); $('tabBattle').onclick = () => setMode('battle');
 FLAVORS.forEach((f,i)=>{ const r = document.createElement('input'); r.type = 'radio'; r.name = 'fl'; r.value = i; r.style.setProperty('--c',f.c); r.setAttribute('aria-label',f.n); r.title = f.n; $('flavors').append(r); });
+if (SECURE) $('urlHint').textContent = '例: wss://example.com　このページからは wss:// で始まるアドレスにつながります';
+$('fUrl').oninput = () => { const u = $('fUrl').value.trim(); $('fUrl').setCustomValidity(!u || (SECURE ? /^wss:\/\/.|^ws:\/\/(localhost|127\.0\.0\.1)\b/ : /^wss?:\/\/./).test(u) ? '' : SECURE ? 'wss:// で始まるアドレスを入力してください' : 'ws:// か wss:// で始まるアドレスを入力してください'); };
 const paintMe = () => $('who').querySelector('b').textContent = me.name;
-$('who').onclick = () => { $('fName').value = me.name; $('fUrl').value = me.url; $('fSnd').checked = me.snd; $('flavors').children[me.color].checked = true; $('dlg').showModal(); };
+$('who').onclick = () => { $('fName').value = me.name; $('fUrl').value = me.url; $('fSnd').checked = me.snd; $('flavors').children[me.color].checked = true; $('fUrl').oninput(); $('dlg').showModal(); };
 $('dlg').querySelector('form').onsubmit = () => { me.name = $('fName').value.trim()||me.name; me.color = +$('flavors').querySelector(':checked').value; me.snd = $('fSnd').checked; const u = $('fUrl').value.trim()||DEFAULT_WS; store.set('name',me.name); store.set('color',me.color); store.set('snd',me.snd?1:0); paintMe(); if (u!==me.url) { me.url = u; store.set('url',u===DEFAULT_WS?'':u); retry = 0; connect(); } };
 
 addEventListener('resize',layout);
