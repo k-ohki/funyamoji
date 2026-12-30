@@ -1,0 +1,16 @@
+{
+  "title": "ふにゃもじチャット",
+  "icon": "chat",
+  "file": "index.html",
+  "capabilities": {
+    "room": { "topics": { "chat": "interact", "game": "interact" } },
+    "db": {
+      "rules": [
+        { "path": "log", "read": "view", "write": "admin" },
+        { "path": "log/{self}", "read": "view", "write": "interact" }
+      ]
+    },
+    "user": {},
+    "ui": { "claims": "all" }
+  }
+}

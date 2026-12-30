@@ -2,8 +2,9 @@
 <html lang="ja">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
+<meta name="viewport" content="width=device-width, initial-scale=1, interactive-widget=resizes-content">
 <title>ふにゃもじチャット</title>
+<meta name="claude:search" content="送った文字がやわらかいゼリーになって降り積もる、みんなで使うチャット。文字をつかんで投げたり、ソーダを注いで浮かべたりできる。ローマ字入力のタイピング対戦ゲームもあり、コンピューターや、同じページを開いている人と遊べる。アイスの猫とクリームソーダの絵柄。A playful group chat with falling jelly letters and a typing battle game.">
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fontsource/mochiy-pop-one@6.0.1/index.css">
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fontsource/zen-maru-gothic@6.0.1/500.css">
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fontsource/zen-maru-gothic@6.0.1/700.css">
@@ -16,6 +17,7 @@
   --head:60px;
 }
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+body{color-scheme:light}
 html,body{margin:0;height:100%;overflow:hidden}
 body{font-family:var(--body);font-weight:500;color:var(--ink);background:var(--air);line-height:1.6}
 button,input{font:inherit;color:inherit}
@@ -34,6 +36,7 @@ h1{margin:0;font:400 19px/1 var(--pop);white-space:nowrap}
 #who{margin-left:auto;display:flex;align-items:center;gap:8px;padding:8px 12px;border-radius:12px;font-weight:700;min-width:0}
 #who:hover{background:#fff9}
 #who b{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:9em}
+#plat{display:flex;align-items:center;gap:4px;--claude-color:var(--ink)}
 #status{font-size:13px;font-weight:500;color:var(--ink-soft);white-space:nowrap}
 #status::before{content:"";display:inline-block;width:9px;height:9px;margin-right:6px;border-radius:50%;background:#e0a21b}
 #status.on::before{background:var(--melon)} #status.off::before{background:var(--cherry)}
@@ -106,7 +109,7 @@ legend{padding:0}
 @media(max-width:700px){
   :root{--head:88px}
   header{flex-wrap:wrap;gap:0 8px;padding:8px 12px;align-content:center}
-  .tabs{order:3;width:100%}.tabs button{flex:1;padding:6px}
+  .tabs{order:3;flex:1 1 60%}#plat{order:4}.tabs button{flex:1;padding:6px}
   h1{font-size:17px}#who{padding:4px 6px}#who b{max-width:6em}
   #log{left:12px;width:calc(100% - 60px)}
   .go{padding:10px 18px}
@@ -124,6 +127,7 @@ legend{padding:0}
     <button id="tabBattle" aria-pressed="false">タイピング対戦</button>
   </nav>
   <button id="who" aria-label="名前と設定を変更"><span id="status">接続中</span><b></b></button>
+  <span id="plat" hidden><claude-people></claude-people><claude-comment></claude-comment><claude-share></claude-share></span>
 </header>
 
 <section id="chat" aria-label="チャット">
@@ -147,7 +151,7 @@ legend{padding:0}
       <div class="row"><button class="sub" id="host">対戦相手を募集する</button></div>
       <ul id="rooms"></ul>
     </div>
-    <div id="wait" hidden><h2>対戦相手を待っています</h2><p>同じサーバーにいる人に募集が届きました。</p><button class="sub" id="cancel">募集をやめる</button></div>
+    <div id="wait" hidden><h2>対戦相手を待っています</h2><p>チャットを開いている人に募集が届きました。</p><button class="sub" id="cancel">募集をやめる</button></div>
     <div id="count" hidden><div id="cd" aria-live="assertive"></div><p>半角ローマ字で入力</p></div>
     <div id="play" hidden>
       <div id="time"></div><div id="combo"></div>
@@ -164,7 +168,7 @@ legend{padding:0}
   <h2>名前と設定</h2>
   <label>名前<input type="text" id="fName" maxlength="12"></label>
   <fieldset><legend>ゼリーの味</legend><div id="flavors"></div></fieldset>
-  <label>サーバーのアドレス<input type="text" id="fUrl" spellcheck="false" autocapitalize="off"><small id="urlHint">例: ws://192.168.1.10:10000</small></label>
+  <label id="lUrl">サーバーのアドレス<input type="text" id="fUrl" spellcheck="false" autocapitalize="off"><small id="urlHint">例: ws://192.168.1.10:10000</small></label>
   <label class="check"><input type="checkbox" id="fSnd">効果音を鳴らす</label>
   <div class="row"><button class="go">保存</button></div>
 </form></dialog>
@@ -182,10 +186,14 @@ const touch = matchMedia('(pointer: coarse)').matches;
 // ===== 設定 =====
 const store = { get(k){ try{ return localStorage.getItem('funya.'+k) }catch(e){ return null } },
                 set(k,v){ try{ localStorage.setItem('funya.'+k, v) }catch(e){} } };
-// 既定の接続先。設定画面、または ?ws=ws://ホスト:10000 でも変更できます
+// ===== 接続先 =====
+// 自分のサーバーを最初から使わせたいときは、ここに 'wss://…' を書きます（Pagesなどで公開する場合）
+const SERVER_URL = '';
+// Claudeのアーティファクトとして開かれたときは、WebSocketの代わりにアーティファクトの機能（room と db）で通信します
+const ART = typeof window.claude?.use === 'function';
 // httpsで配信しているとき（GitHub Pagesなど）は同じホストにサーバーがないので、設定されるまで接続しません
 const SECURE = location.protocol==='https:';
-const DEFAULT_WS = SECURE ? '' : 'ws://' + (location.hostname||'localhost') + ':10000';
+const DEFAULT_WS = SERVER_URL || (SECURE ? '' : 'ws://' + (location.hostname||'localhost') + ':10000');
 const FLAVORS = [
   { n:'さくらんぼ', c:'#e33b58', d:'#a5152f', g:'#fff' },
   { n:'オレンジ',   c:'#f98a2b', d:'#b8560a', g:'#fff' },
@@ -493,6 +501,7 @@ let ws = null, live = false, first = true, retry = 0, rtimer = 0, histo = [], un
 const online = () => ws && ws.readyState===1;
 function status(t,c){ $('status').textContent = t; $('status').className = c||''; }
 function connect(){
+  if (ART) return connectClaude();
   clearTimeout(rtimer); if (ws) { ws.onclose = ws.onmessage = ws.onopen = null; try{ ws.close() }catch(e){} }
   live = false; histo = []; if (!me.url) { ws = null; status('サーバー未設定','off'); return; } status('接続中'); let s;
   try { s = ws = new WebSocket(me.url); } catch(e) { ws = null; lost(); return; }
@@ -500,10 +509,41 @@ function connect(){
   s.onmessage = e => { if (typeof e.data==='string') receive(e.data); };
   s.onclose = lost;
 }
-function lost(){ status('未接続','off'); live = false; rooms.clear(); drawRooms(); if (game.net && ['count','play'].includes(game.st)) finish('stop','通信が切れたため、対戦を中断しました。'); else if (game.st==='wait') { show('lobby'); toast('サーバーとの接続が切れました'); }
+
+// --- アーティファクト版の通信 ---
+// room: いま開いている人へすぐ届ける（保存されない）。 db: log/<自分のID> に自分の発言を直近40件だけ残す（ほかの人は書き換えられない）。
+// 同じ発言が両方から届いても、receive() が mid を見て1回だけ表示する。
+const KEEP = 40; let joined = false;
+async function connectClaude(){
+  if (joined) return; joined = true; status('接続中'); $('plat').hidden = false;
+  const link = ws = { readyState:0, room:null, send:null, close(){} };
+  let col = null, uid = null, log = [], loaded = false, dirty = false, writing = false, up = null, off = 0, denied = false;
+  const readOnly = () => { if (denied) return; denied = true; status('見るだけ','off'); toast('この共有では送信できません。持ち主に「Contributor」以上で共有してもらってください'); };
+  const open = () => { if (link.readyState===1) return; link.readyState = 1; if (!denied) status('接続済み','on'); if (loaded) goLive(); };
+  const save = async () => { if (!col || !uid || !loaded || writing || !dirty) return; writing = true; dirty = false;
+    try { await col.doc(uid).set({ m:log }); } catch(e) { if (e?.code==='invalid_argument') readOnly(); else if (e?.code==='quota_exceeded') toast('履歴の保存場所がいっぱいです'); else if (e?.code==='unavailable') { dirty = true; await new Promise(r=>setTimeout(r,rnd(1500,3000))); } }
+    writing = false; if (dirty) save(); };
+  link.send = raw => { const o = JSON.parse(raw), chat = o.type==='chat';
+    if (chat && denied) return readOnly();
+    if (chat) { receive(raw); if (uid) { log = [...log,o].slice(-KEEP); dirty = true; save(); } }
+    link.room?.emit(chat?'chat':'game',o).catch(e => { if (e?.code==='not_permitted') readOnly(); }); };
+  const start = () => { if (loaded) return; loaded = true; save(); if (link.readyState===1) goLive(); };
+  claude.use('user').then(async u => { uid = await u?.id() ?? null; if (await u?.can('data.write')===false) readOnly(); save(); });
+  claude.use('db').then(db => { if (!db) return start(); col = db.collection('log'); const late = setTimeout(()=>{ if (!loaded) toast('履歴をまだ読み込めていません'); },10000);
+    col.onSnapshot(s => {
+      const list = d => { const m = d.data()?.m; return Array.isArray(m) ? m.filter(x=>x && x.type==='chat' && typeof x.text==='string') : []; };
+      const own = uid && s.docs.find(d=>d.id===uid); if (own) { const m = new Map([...list(own),...log].map(x=>[x.mid,x])); log = [...m.values()].sort((a,b)=>a.ts-b.ts).slice(-KEEP); }
+      const news = s.docChanges().filter(c=>c.type!=='removed').flatMap(c=>list(c.doc)).sort((a,b)=>(+a.ts||0)-(+b.ts||0)).slice(-200); news.forEach(x=>receive(JSON.stringify(x)));
+      if (!s.metadata.fromCache) { clearTimeout(late); open(); start(); } }, () => { clearTimeout(late); col = null; start(); }); });
+  claude.use('room').then(room => { if (!room) { if (link.readyState!==1) start(); return; } link.room = room;
+    const hear = m => { if (!m.sameTab && m.data && typeof m.data==='object' && m.data.type===m.topic) receive(JSON.stringify(m.data)); };
+    room.on('chat',hear,()=>{ link.room = null; }); room.on('game',hear,()=>{});
+    room.onConnection(on => { clearTimeout(off); if (on) { const again = up===false; up = true; open(); if (again) { status(denied?'見るだけ':'接続済み',denied?'off':'on'); if (loaded) goLive(); } } else if (up) off = setTimeout(()=>{ up = false; link.readyState = 0; lost(); },3000); },()=>{}); });
+}
+function lost(){ status('未接続','off'); live = false; rooms.clear(); drawRooms(); if (game.net && ['count','play'].includes(game.st)) finish('stop','通信が切れたため、対戦を中断しました。'); else if (game.st==='wait') { show('lobby'); toast('接続が切れました'); }
   if (game.st==='result' && game.net) $('again').hidden = true;
-  clearTimeout(rtimer); rtimer = setTimeout(connect,Math.min(15000,2000*1.5**retry++)); }
-function goLive(){ if (live) return; live = true; histo.slice(-3).forEach(m=>enqueue(m.text,m.ci)); histo = []; if (first) addLog({ sys:true, text:'サーバーに接続しました' }); first = false; if (mode==='battle' && game.st==='lobby') net({ k:'hi' }); }
+  if (ART) return; clearTimeout(rtimer); rtimer = setTimeout(connect,Math.min(15000,2000*1.5**retry++)); }
+function goLive(){ if (live) return; live = true; histo.slice(-3).forEach(m=>enqueue(m.text,m.ci)); histo = []; if (first) addLog({ sys:true, text:ART?'ルームに入りました':'サーバーに接続しました' }); first = false; if (mode==='battle' && game.st==='lobby') net({ k:'hi' }); }
 function receive(raw){
   let o; try { o = JSON.parse(raw); } catch(e) { const t = raw.replace(/^システム:\s*/,''); if (t==='チャットサーバーに接続されました。') return goLive(); if (live || first) say({ sys:raw!==t, text:t, ci:4 }); return; }
   if (o && o.type==='game') { if (live && o.from!==me.id) onNet(o); return; }
@@ -619,13 +659,13 @@ function onNet(o){
   if (k==='re' && game.st==='result') { game.foeRe = true; if (!game.iRe) $('rs').textContent = `${f.name}さんが再戦を待っています。`; rematch(); }
 }
 function rematch(){ if (game.iRe && game.foeRe && game.host) { const seed = Math.random()*2**31|0; net({ k:'start', room:game.room, to:game.foeId, seed }); begin({ net:true, room:game.room, host:true, seed, foeId:game.foeId, foeName:game.foe.name, foeEnd:null, gone:false }); } }
-function join(r){ if (!rooms.has(r)) return toast('この募集は終わりました'); if (!online()) return toast('サーバーに接続していません'); game.joining = r; net({ k:'join', room:r }); toast('参加しています'); clearTimeout(game.jt); game.jt = setTimeout(()=>{ if (game.joining===r) { game.joining = null; rooms.delete(r); drawRooms(); toast('相手から応答がありません'); } },4000); }
+function join(r){ if (!rooms.has(r)) return toast('この募集は終わりました'); if (!online()) return toast('接続していません'); game.joining = r; net({ k:'join', room:r }); toast('参加しています'); clearTimeout(game.jt); game.jt = setTimeout(()=>{ if (game.joining===r) { game.joining = null; rooms.delete(r); drawRooms(); toast('相手から応答がありません'); } },4000); }
 function drawRooms(){ $('rooms').replaceChildren(...[...rooms].map(([r,v])=>{ const li = document.createElement('li'), b = document.createElement('button'); li.textContent = v.name+'さん'; b.className = 'go'; b.textContent = '対戦する'; b.onclick = ()=>join(r); li.append(b); return li; })); }
 function lobby(){ leave(); game.net = false; game.foe = { n:0, name:'' }; mine.reset(); foe.reset(); show('lobby'); rooms.clear(); drawRooms(); if (live) net({ k:'hi' }); }
 function leave(){ if (game.st==='wait') net({ k:'close', room:game.room }); if (game.net && (game.st==='play'||game.st==='count')) net({ k:'lose', room:game.room, quit:1 }); if (game.net && game.st==='result' && !game.gone) net({ k:'bye', room:game.room }); }
 addEventListener('pagehide',leave);
 $('lobby').addEventListener('click', e => { const l = e.target.dataset.cpu; if (l!=null) begin({ cpu:{ lv:+l, t:9 }, seed:Math.random()*2**31|0, foeName:CPU[l].n, foeEnd:null, gone:false }); });
-$('host').onclick = () => { if (!online()||!live) return toast(me.url?'サーバーに接続すると募集できます':'右上の名前からサーバーのアドレスを設定すると募集できます'); game.room = me.id+(Math.random()*1e6|0); show('wait'); net({ k:'open', room:game.room }); };
+$('host').onclick = () => { if (ART && !ws?.room) return toast('いまの共有方法では、ほかの人と対戦できません'); if (!online()||!live) return toast(ART?'接続すると募集できます':me.url?'サーバーに接続すると募集できます':'右上の名前からサーバーのアドレスを設定すると募集できます'); game.room = me.id+(Math.random()*1e6|0); show('wait'); net({ k:'open', room:game.room }); };
 $('cancel').onclick = lobby; $('quit').onclick = lobby;
 $('again').onclick = () => { if (game.cpu) return begin({ cpu:{ lv:game.cpu.lv, t:9 }, seed:Math.random()*2**31|0, foeName:game.foe.name, foeEnd:null }); game.iRe = true; $('again').disabled = true; $('again').textContent = '相手の返事を待っています'; net({ k:'re', room:game.room }); rematch(); };
 addEventListener('keydown', e => { if (mode!=='battle' || $('dlg').open || e.ctrlKey||e.metaKey||e.altKey || e.repeat || !(game.st==='play')) return;
@@ -644,9 +684,12 @@ if (SECURE) $('urlHint').textContent = '例: wss://example.com　このページ
 $('fUrl').oninput = () => { const u = $('fUrl').value.trim(); $('fUrl').setCustomValidity(!u || (SECURE ? /^wss:\/\/.|^ws:\/\/(localhost|127\.0\.0\.1)\b/ : /^wss?:\/\/./).test(u) ? '' : SECURE ? 'wss:// で始まるアドレスを入力してください' : 'ws:// か wss:// で始まるアドレスを入力してください'); };
 const paintMe = () => $('who').querySelector('b').textContent = me.name;
 $('who').onclick = () => { $('fName').value = me.name; $('fUrl').value = me.url; $('fSnd').checked = me.snd; $('flavors').children[me.color].checked = true; $('fUrl').oninput(); $('dlg').showModal(); };
-$('dlg').querySelector('form').onsubmit = () => { me.name = $('fName').value.trim()||me.name; me.color = +$('flavors').querySelector(':checked').value; me.snd = $('fSnd').checked; const u = $('fUrl').value.trim()||DEFAULT_WS; store.set('name',me.name); store.set('color',me.color); store.set('snd',me.snd?1:0); paintMe(); if (u!==me.url) { me.url = u; store.set('url',u===DEFAULT_WS?'':u); retry = 0; connect(); } };
+$('lUrl').hidden = ART;
+$('dlg').querySelector('form').onsubmit = e => { e.preventDefault(); $('dlg').close(); me.name = $('fName').value.trim()||me.name; me.color = +$('flavors').querySelector(':checked').value; me.snd = $('fSnd').checked; const u = ART ? me.url : $('fUrl').value.trim()||DEFAULT_WS; store.set('name',me.name); store.set('color',me.color); store.set('snd',me.snd?1:0); paintMe(); if (u!==me.url) { me.url = u; store.set('url',u===DEFAULT_WS?'':u); retry = 0; connect(); } };
 
 addEventListener('resize',layout);
+// アーティファクトが更新されて再読み込みされても、書きかけの文を残す
+if (ART) { claude.hot?.snapshot?.(()=>({ t:$('text').value })); claude.hot?.ready?.(d=>{ if (d?.t && !$('text').value) $('text').value = d.t; }); }
 paintMe(); layout(); requestAnimationFrame(frame); connect();
 setTimeout(()=>enqueue('ふにゃふにゃ',0),500);
 </script>
